@@ -1579,6 +1579,98 @@ def _pullpush_fetch_subreddit_posts(
     return posts
 
 
+# --- PullPush archive ---------------------------------------------------------
+# On 2026-12-22 Arctic Shift went down too. PullPush still answers, but has no
+# posts after mid-October 2026, takes 15-70 s a request and returns 429 when a
+# job asks once per slot. Stories do not date, so for these subreddits a dead
+# feed is covered from their best posts of past years instead. Each past year is
+# fetched once and kept on disk, at most one new year per generation job.
+
+PULLPUSH_ARCHIVE_TIMEOUT_SECONDS = int(os.environ.get("WRIT_PULLPUSH_ARCHIVE_TIMEOUT", "120"))
+PULLPUSH_ARCHIVE_FIRST_YEAR = 2014
+PULLPUSH_ARCHIVE_ATTEMPTS = 3  # only while nothing is on disk yet
+PULLPUSH_ARCHIVE_RETRY_SECONDS = 20.0
+_PULLPUSH_ARCHIVE_FIELDS = (
+    "id", "subreddit", "permalink", "title", "selftext", "created_utc", "num_comments",
+    "score", "author", "over_18", "stickied", "url", "url_overridden_by_dest",
+)
+_PULLPUSH_ARCHIVE_CACHE: dict[str, list[dict]] = {}
+
+
+def _pullpush_archive_enabled(subreddit: str) -> bool:
+    names = os.environ.get("WRIT_REDDIT_ARCHIVE_SUBS", "nosleep,talesfromtechsupport")
+    return subreddit.lower() in {name.strip().lower() for name in names.split(",") if name.strip()}
+
+
+def _pullpush_archive_path(subreddit: str, year: int) -> Path:
+    return STATE_DIR / "reddit_archive" / f"{subreddit.lower()}_{year}.json"
+
+
+def _pullpush_fetch_archive_year(subreddit: str, year: int) -> list[dict]:
+    """Fetch r/subreddit's best-scoring posts of one year and save them."""
+    params = {
+        "subreddit": subreddit,
+        "size": "100",
+        "sort": "desc",
+        "sort_type": "score",
+        "after": str(int(datetime(year, 1, 1).timestamp())),
+        "before": str(int(datetime(year + 1, 1, 1).timestamp())),
+    }
+    url = f"{_pullpush_base()}/reddit/search/submission/?{urllib.parse.urlencode(params)}"
+    raw = _fetch_url(url, timeout=PULLPUSH_ARCHIVE_TIMEOUT_SECONDS)
+    payload = json.loads(raw.decode("utf-8", errors="ignore"))
+    data = payload.get("data") if isinstance(payload, dict) else None
+    posts = [
+        {field: item[field] for field in _PULLPUSH_ARCHIVE_FIELDS if field in item}
+        for item in (data or [])
+        if isinstance(item, dict)
+        and str(item.get("selftext") or "").strip() not in {"", "[removed]", "[deleted]"}
+    ]
+    if not posts:
+        # Not saved: an empty answer is more likely a bad day than an empty year.
+        raise RuntimeError(f"PullPush returned no readable r/{subreddit} posts for {year}")
+    path = _pullpush_archive_path(subreddit, year)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(posts), encoding="utf-8")
+        tmp.replace(path)
+    except OSError as exc:
+        log(f"  Could not save the r/{subreddit} {year} archive: {exc}")
+    return posts
+
+
+def _pullpush_archive_posts(subreddit: str) -> list[dict]:
+    """Every saved archive post for r/subreddit, adding one missing year first.
+
+    Runs once per process, success or not, so a job's later slots cost no
+    request. Retries only when there is nothing on disk to fall back on."""
+    key = subreddit.lower()
+    if key in _PULLPUSH_ARCHIVE_CACHE:
+        return _PULLPUSH_ARCHIVE_CACHE[key]
+    posts: list[dict] = []
+    missing: list[int] = []
+    for year in range(PULLPUSH_ARCHIVE_FIRST_YEAR, station_now().year):
+        try:
+            saved = json.loads(_pullpush_archive_path(subreddit, year).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            missing.append(year)
+            continue
+        posts.extend(saved)
+    random.shuffle(missing)
+    attempts = 1 if posts else PULLPUSH_ARCHIVE_ATTEMPTS
+    for attempt, year in enumerate(missing[:attempts]):
+        if attempt:
+            time.sleep(PULLPUSH_ARCHIVE_RETRY_SECONDS)
+        try:
+            posts.extend(_pullpush_fetch_archive_year(subreddit, year))
+            break
+        except Exception as exc:
+            log(f"  PullPush archive for r/{subreddit} {year} failed: {exc}")
+    _PULLPUSH_ARCHIVE_CACHE[key] = posts
+    return posts
+
+
 def _fetch_reddit_subreddit_context(source_value: str) -> SourceContext:
     _, subreddit = _normalize_reddit_source(source_value)
     listing_url = f"{_reddit_listing_base()}/r/{subreddit}/hot.json?limit=8"
@@ -1820,6 +1912,21 @@ def _fetch_reddit_subreddit_context_with_strategy(
                 f"after {stats['scanned']} post(s); archive held back "
                 f"(show is above the scarcity floor)."
             )
+
+    if chosen is None and listing_blocked and _pullpush_archive_enabled(subreddit):
+        posts = _pullpush_archive_posts(subreddit)
+        stats["scanned"] += len(posts)
+        usable, _ = _usable_listing_posts(posts, cutoff=0.0, allow_nsfw=allow_nsfw)
+        chosen, too_small = _choose_unused_listing_post(
+            usable,
+            used_source_keys=used_source_keys,
+            min_source_words=min_source_words,
+            count_comments=count_comments,
+            shuffle=True,
+        )
+        stats["too_small"] += too_small
+        if chosen is not None:
+            log(f"  r/{subreddit}: feed is down; using an older post from the archive ({len(posts)} saved)")
 
     if chosen is None and listing_blocked:
         posts = _pullpush_fetch_subreddit_posts(

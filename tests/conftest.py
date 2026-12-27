@@ -45,5 +45,6 @@ def _sandbox_generator_state(tmp_path, monkeypatch):
 
     monkeypatch.setattr(talk_generator, "_arctic_get", _no_arctic, raising=False)
     monkeypatch.setattr(talk_generator, "_ARCTIC_POSTS_CACHE", {}, raising=False)
+    monkeypatch.setattr(talk_generator, "_PULLPUSH_ARCHIVE_CACHE", {}, raising=False)
     monkeypatch.delenv("WRIT_REDDIT_SOURCE", raising=False)
     monkeypatch.delenv("WRIT_REDDIT_ALLOW_NSFW", raising=False)
