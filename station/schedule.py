@@ -31,7 +31,7 @@ INDEX_TO_DAY = {i: k for k, i in DAY_TO_INDEX.items()}
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SEGMENT_TYPES = {
     "deep_dive", "news_analysis", "interview", "panel", "story",
-    "reddit_storytelling", "reddit_post", "youtube", "listener_mailbag", "listener_response", "music_essay",
+    "reddit_storytelling", "reddit_post", "article", "youtube", "listener_mailbag", "listener_response", "music_essay",
     "station_id", "show_intro", "show_outro",
 }
 

@@ -970,6 +970,110 @@ def _fetch_rss_feed_items(
     return items
 
 
+# --- RSS articles --------------------------------------------------------------
+# rss_feed digests a whole feed's headlines into one segment. rss_article instead
+# makes one segment from one article, for feeds that publish their full text. Only
+# the feed is read, never the article page.
+
+RSS_ARTICLE_MAX_WORDS = 3000
+# Code listings and screenshots: nothing a host can read out.
+_RSS_ARTICLE_SKIP_TITLE_RE = re.compile(r"^(CodeSOD|Error'd)\b", re.IGNORECASE)
+_RSS_ARTICLE_TAIL_RE = re.compile(
+    r"(\[Advertisement\].*|The post .{0,300}? (?:appeared first on|first appeared on) .{0,80})$",
+    re.IGNORECASE | re.DOTALL,
+)
+_RSS_ARTICLES_CACHE: dict[str, list[dict]] = {}
+
+
+def _rss_articles(feed_url: str) -> list[dict]:
+    """Full-text items of a feed, newest first, read once per process."""
+    import email.utils
+    import xml.etree.ElementTree as ET
+
+    if feed_url in _RSS_ARTICLES_CACHE:
+        return _RSS_ARTICLES_CACHE[feed_url]
+    root = ET.fromstring(_fetch_url(feed_url, timeout=30))
+
+    def _name(elem) -> str:
+        return elem.tag.rsplit("}", 1)[-1]
+
+    publication = next((_clean_text_block(e.text or "") for e in root.iter() if _name(e) == "title"), "")
+    articles: list[dict] = []
+    for elem in root.iter():
+        if _name(elem) not in ("item", "entry"):
+            continue
+        fields: dict[str, str] = {}
+        for child in elem:
+            fields.setdefault(_name(child), "".join(child.itertext()).strip() or child.get("href", ""))
+        created: float | None = None
+        stamp = fields.get("pubDate") or fields.get("published") or fields.get("updated") or ""
+        try:
+            created = email.utils.parsedate_to_datetime(stamp).timestamp()
+        except (TypeError, ValueError):
+            try:
+                created = datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                pass
+        raw = max((fields.get(k, "") for k in ("encoded", "content", "description", "summary")), key=len)
+        raw = re.sub(r"(?is)<(script|style|pre)\b.*?</\1>", " ", raw)
+        text = _RSS_ARTICLE_TAIL_RE.sub("", _clean_text_block(raw)).strip()
+        title = _clean_text_block(fields.get("title", ""))
+        if title and fields.get("link"):
+            articles.append({
+                "title": title,
+                "link": fields["link"],
+                "author": _clean_text_block(fields.get("creator") or fields.get("author") or ""),
+                "publication": publication,
+                "created_utc": created,
+                "text": " ".join(text.split()[:RSS_ARTICLE_MAX_WORDS]),
+            })
+    articles.sort(key=lambda a: a["created_utc"] or 0, reverse=True)
+    _RSS_ARTICLES_CACHE[feed_url] = articles
+    return articles
+
+
+def _fetch_rss_article_context(
+    feed_url: str, lookback_days: int, used_source_keys: set[str] | None
+) -> SourceContext | None:
+    """The newest article in the feed this show has not used yet."""
+    cutoff = time.time() - max(1, int(lookback_days)) * 86400
+    min_words = _min_source_words_for("article")
+    for article in _rss_articles(feed_url):
+        created = article["created_utc"]
+        if created and created < cutoff:
+            break
+        if _RSS_ARTICLE_SKIP_TITLE_RE.search(article["title"]):
+            continue
+        if len(article["text"].split()) < min_words:
+            continue
+        if _canonical_source_key("rss_article", article["link"]) in (used_source_keys or set()):
+            continue
+        dateline, age_instruction = _source_age_phrases(created)
+        lines = [f"Publication: {article['publication']}", f"Headline: {article['title']}"]
+        if article["author"]:
+            lines.append(f"Written by: {article['author']}")
+        if dateline:
+            lines.append(dateline)
+        lines.extend(["", "Article:", article["text"]])
+        return SourceContext(
+            source_type="rss_article",
+            source_value=article["link"],
+            title=article["title"],
+            topic=article["title"],
+            body=article["text"],
+            source_material="\n".join(lines),
+            format_instructions=(
+                f"Credit {article['publication'] or 'the publication'} by name on air. "
+                "Leave out sponsor messages, donation requests and photo credits. "
+                f"{age_instruction}"
+            ).strip(),
+            channel=article["publication"],
+            source_created_utc=created,
+        )
+    log(f"  No unused article in {feed_url} within {lookback_days} day(s).")
+    return None
+
+
 def _normalize_reddit_source(source_value: str) -> tuple[str, str]:
     value = (source_value or "").strip()
     if not value:
@@ -2735,6 +2839,8 @@ def load_source_context(
         if source_type in {"youtube_channel", "youtube_playlist"}:
             selected_url = _select_youtube_video_url_from_collection(source_value, lookback_days, selection_strategy, used_source_keys)
             return _fetch_youtube_context(selected_url)
+        if source_type == "rss_article":
+            return _fetch_rss_article_context(source_value, lookback_days, used_source_keys)
         if source_type == "rss_feed":
             items = _fetch_rss_feed_items(source_value, lookback_days=lookback_days, max_items=8)
             if not items:
@@ -4635,6 +4741,8 @@ def generate_for_show(
             st = "reddit_post"
         elif iter_source_type in {"youtube", "youtube_channel", "youtube_playlist", "youtube_video"}:
             st = "youtube"
+        elif iter_source_type == "rss_article":
+            st = "article"
         else:
             eligible_segment_types = list(show.segment_types)
             if not selected_source_context and not iter_source_type and not iter_source_value:

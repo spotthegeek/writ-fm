@@ -21,12 +21,32 @@ sources:
     lookback_days: 7
     selection_strategy: top
     segment_type: reddit_post
+  - type: rss_article
+    value: https://www.liberationtimes.com/home?format=rss
+    lookback_days: 120
+    selection_strategy: latest
+    segment_type: article
+  - type: rss_article
+    value: https://mufon.com/feed/
+    lookback_days: 60
+    selection_strategy: latest
+    segment_type: article
   sysadmin:
   - type: reddit_subreddit
     value: /r/sysadmin/
     lookback_days: 7
     selection_strategy: top
     segment_type: reddit_post
+  - type: rss_article
+    value: https://thedailywtf.com/rss
+    lookback_days: 30
+    selection_strategy: latest
+    segment_type: article
+  - type: rss_article
+    value: https://krebsonsecurity.com/feed/
+    lookback_days: 45
+    selection_strategy: latest
+    segment_type: article
   youtube-ai:
   - type: youtube_channel
     value: https://www.youtube.com/@buildnpublic

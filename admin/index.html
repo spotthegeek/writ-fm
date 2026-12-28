@@ -524,7 +524,7 @@ const LibColHead = ({ t }) => (
 );
 
 // ─── DASHBOARD ────────────────────────────────────────────────────────────────
-const SEG_TYPE_LABEL = { reddit_storytelling: "Storytelling", reddit_post: "Reddit", news_briefing: "Briefing", youtube: "YouTube", deep_dive: "Deep Dive", panel: "Panel", interview: "Interview", story: "Story", news_analysis: "Analysis", listener_mailbag: "Mailbag", show_intro: "Intro", show_outro: "Outro", station_id: "Station ID", music_bumper: "Music" };
+const SEG_TYPE_LABEL = { reddit_storytelling: "Storytelling", reddit_post: "Reddit", article: "Article", news_briefing: "Briefing", youtube: "YouTube", deep_dive: "Deep Dive", panel: "Panel", interview: "Interview", story: "Story", news_analysis: "Analysis", listener_mailbag: "Mailbag", show_intro: "Intro", show_outro: "Outro", station_id: "Station ID", music_bumper: "Music" };
 const TTS_LABEL = { breeze: "Breeze", breeze_fallback: "Breeze", qwen: "Qwen3-TTS", qwen_fallback: "Qwen3-TTS", phonon: "Phonon", phonon_fallback: "Phonon", kokoro: "Kokoro", kokoro_fallback: "Kokoro", google: "Google TTS", minimax: "MiniMax", youtube_ingest: "YouTube", "music-gen": "MusicGen", "ace-step": "MusicGen" };
 const TTS_COLOR = { breeze: "#0ea5e9", breeze_fallback: "#0ea5e9", qwen: "#14b8a6", qwen_fallback: "#14b8a6", phonon: "#eab308", phonon_fallback: "#eab308", kokoro: "#3b82f6", kokoro_fallback: "#3b82f6", google: "#22c55e", minimax: "#a855f7", youtube_ingest: "#ef4444", "music-gen": "#f97316", "ace-step": "#f97316" };
 
@@ -1720,6 +1720,7 @@ const ShowModal = ({ show, t, onClose, onSaved, segmentTypes, hosts }) => {
                     <Select t={t} value={src.type} onChange={e => set("type", e.target.value)}>
                       <option value="youtube_channel">YouTube Channel</option>
                       <option value="reddit_subreddit">Reddit Subreddit</option>
+                      <option value="rss_article">Article Feed (RSS)</option>
                       <option value="reddit_thread">Reddit Thread</option>
                       <option value="url">URL</option>
                       <option value="joke_api">Joke API</option>

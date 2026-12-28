@@ -210,6 +210,31 @@ segment_types:
       own interpretation.
 
       Output ONLY the spoken words.'
+  article:
+    name: Article
+    description: Radio retelling and discussion of one article from a full-text RSS feed.
+    runtime_minutes_min: 3
+    runtime_minutes_max: 12
+    scale_with_source: true
+    source_words_min: 250
+    source_words_max: 3000
+    min_source_words: 250
+    word_count_min: 380
+    word_count_max: 1900
+    multi_voice: false
+    prompt_template: 'Turn this article into a compelling on-air segment.
+
+      Open by telling the listener which publication it comes from and what it is about.
+
+      Retell it in your own radio-friendly words. Do not read the article out or copy
+      its sentences; quote a short phrase only where the exact words matter.
+
+      Keep what the article reports, what it says other people claim, and the host''s own
+      opinion clearly apart. Do not add facts, names or quotes that are not in it.
+
+      This is an article, not a Reddit post: do not mention Reddit, a subreddit, or comments.
+
+      Output ONLY the spoken words.'
   youtube:
     name: YouTube
     description: Radio segment built from a YouTube video's audio, captions, and metadata.

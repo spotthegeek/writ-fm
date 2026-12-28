@@ -787,6 +787,7 @@ def clean_name(filepath: Path, is_speech: bool = False) -> str:
             "story": "Story Hour",
             "reddit_storytelling": "Reddit Storytelling",
             "reddit_post": "Reddit Thread",
+            "article": "Article",
             "youtube": "YouTube",
             "listener_mailbag": "Listener Hours",
             "music_essay": "Sonic Essay",
@@ -1775,6 +1776,8 @@ def run():
 def _extract_segment_type(filepath: Path) -> str:
     """Extract segment type from filename."""
     name = filepath.name.lower()
+    if name.startswith("article_"):  # too common a word to match anywhere in a title
+        return "article"
     types = [
         "listener_response",  # Priority: real listener messages
         "deep_dive", "news_analysis", "interview", "panel", "story", "reddit_storytelling", "reddit_post", "youtube",
