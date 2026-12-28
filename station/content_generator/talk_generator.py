@@ -3147,6 +3147,23 @@ def build_generation_prompt(
         missing = exc.args[0]
         log(f"Segment template '{segment_type}' referenced missing variable '{missing}'")
 
+    if (
+        segment_type == "reddit_post"
+        and source_context
+        and source_context.source_type == "reddit"
+        and not source_context.comments
+    ):
+        # Asked for comments it was not given, the model writes its own: on
+        # 2026-12-28 it aired a quote from a user who does not exist.
+        prompt_template = "\n".join(
+            line for line in prompt_template.splitlines()
+            if not re.search(r"comments|community reaction", line, re.IGNORECASE)
+        ) + (
+            "\nNo comments from this thread are available. Do not mention, quote or describe any "
+            "comment, reply, other user or community reaction. Keep what the post says apart from "
+            "the host's own interpretation."
+        )
+
     if _uses_secondary_host_dialogue(show, segment_type):
         prompt_template = (
             f"{_two_host_prompt_prefix(show, segment_type, special_context, source_context)}\n\n"
